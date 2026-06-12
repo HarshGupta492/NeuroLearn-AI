@@ -1,0 +1,73 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual Environments
+venv/
+.venv/
+env/
+
+# Environment Variables
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+
+# VS Code
+.vscode/
+
+# JetBrains
+.idea/
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# Node.js
+node_modules/
+.next/
+out/
+dist/
+
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+
+# Docker
+*.pid
+
+# Database
+*.db
+*.sqlite3
+
+# Coverage
+coverage/
+htmlcov/
+.coverage
+
+# Qdrant
+qdrant_storage/
+
+# Redis
+dump.rdb
+
+# Uploads
+uploads/
+temp/
+tmp/
+
+# Secrets
+secrets/
+*.pem
+*.key
