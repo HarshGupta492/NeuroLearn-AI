@@ -15,6 +15,7 @@ from app.websocket.manager import manager
 from app.models.session import StudySession
 from app.utils.security import decode_token
 from app.database import AsyncSessionLocal
+from app.services.cv_service import cv_processor
 
 router = APIRouter()
 
@@ -106,29 +107,25 @@ async def websocket_endpoint(
             event_type = payload.get("type")
 
             if event_type == "session.frame":
+                frame_data = payload.get("frame")
+                if not frame_data:
+                    continue
 
-                frame_size = len(
-                    payload.get("frame", "")
-                )
+                # Process frame using GPU-accelerated service
+                metrics = cv_processor.process_frame(frame_data)
 
-                print(
-                    f"Frame received for "
-                    f"session {session_id}. "
-                    f"Size: {frame_size} chars"
-                )
-
-                # Fake AI scores for now
-                await manager.send_to_session(
-                    session_id,
-                    {
-                        "type": "focus.update",
-                        "focus_score": 75.0,
-                        "posture_score": 80.0,
-                        "timestamp": payload.get(
-                            "timestamp"
-                        ),
-                    },
-                )
+                if metrics:
+                    await manager.send_to_session(
+                        session_id,
+                        {
+                            "type": "focus.update",
+                            "focus_score": metrics["focus_score"],
+                            "posture_score": metrics["posture_score"],
+                            "gaze_on_screen": metrics["gaze_on_screen"],
+                            "phone_detected": metrics["phone_detected"],
+                            "timestamp": metrics["timestamp"],
+                        },
+                    )
 
             elif event_type == "session.ping":
 

@@ -13,3 +13,4 @@ class SessionEndResponse(BaseModel):
     duration_seconds: int
     avg_focus_score: float | None
     status: str
+    report: dict | None = None

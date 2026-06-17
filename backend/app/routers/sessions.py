@@ -28,6 +28,7 @@ from app.schemas.session import (
 from app.utils.security import (
     validate_access_token,
 )
+from app.services.report_service import report_generator
 
 router = APIRouter(tags=["sessions"])
 
@@ -178,9 +179,13 @@ async def end_session(
     await db.commit()
     await db.refresh(session)
 
+    # Generate detailed report for sessions > 1.5 hours
+    report = await report_generator.generate_session_report(session.id, db)
+
     return SessionEndResponse(
         session_id=session.id,
         duration_seconds=duration,
         avg_focus_score=avg_focus,
         status=session.status,
+        report=report if report and report.get("status") != "skipped" else None
     )
