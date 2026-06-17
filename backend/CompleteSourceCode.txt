@@ -1,0 +1,1399 @@
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\.env
+====================================================
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\alembic\env.py
+====================================================
+from logging.config import fileConfig
+import sys
+
+from sqlalchemy import pool
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import async_engine_from_config
+
+from alembic import context
+
+sys.path.append(".")
+
+from app.config import settings
+from app.database import Base
+from app.models.user import User
+
+config = context.config
+
+config.set_main_option(
+    "sqlalchemy.url",
+    settings.DATABASE_URL
+)
+
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+
+target_metadata = Base.metadata
+
+
+def run_migrations_offline() -> None:
+    url = config.get_main_option("sqlalchemy.url")
+
+    context.configure(
+        url=url,
+        target_metadata=target_metadata,
+        literal_binds=True,
+        dialect_opts={"paramstyle": "named"},
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+def do_run_migrations(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+async def run_async_migrations() -> None:
+    connectable = async_engine_from_config(
+        config.get_section(config.config_ini_section),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+    )
+
+    async with connectable.connect() as connection:
+        await connection.run_sync(do_run_migrations)
+
+    await connectable.dispose()
+
+
+def run_migrations_online() -> None:
+    import asyncio
+    asyncio.run(run_async_migrations())
+
+
+if context.is_offline_mode():
+    run_migrations_offline()
+else:
+    run_migrations_online()
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\config.py
+====================================================
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # Database
+    DATABASE_URL: str
+    REDIS_URL: str
+    GOOGLE_CLIENT_ID: str | None = None
+
+    # AI
+    GEMINI_API_KEY: str | None = None
+    OPENAI_API_KEY: str | None = None
+
+    # Qdrant
+    QDRANT_URL: str | None = None
+    QDRANT_API_KEY: str | None = None
+
+    # JWT
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str = "HS256"
+
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # App
+    ENVIRONMENT: str = "development"
+    BACKEND_URL: str = "http://localhost:8000"
+    NEXT_PUBLIC_API_URL: str = "http://localhost:8000"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\database.py
+====================================================
+# app/database.py
+
+from sqlalchemy.ext.asyncio import (
+    create_async_engine,
+    AsyncSession,
+    async_sessionmaker
+)
+
+from sqlalchemy.orm import DeclarativeBase
+
+from app.config import settings
+
+
+engine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=settings.ENVIRONMENT == "development"
+)
+
+AsyncSessionLocal = async_sessionmaker(
+    engine,
+    expire_on_commit=False
+)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+async def get_db():
+    async with AsyncSessionLocal() as session:
+        try:
+            yield session
+            await session.commit()
+
+        except Exception:
+            await session.rollback()
+            raise
+
+        finally:
+            await session.close()
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\main.py
+====================================================
+# app/main.py
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.routers.auth import router as auth_router
+from app.routers.sessions import router as session_router
+from app.websocket.router import router as ws_router
+
+app = FastAPI(
+    title="NeuroLearn AI",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(
+    auth_router,
+    prefix="/auth",
+    tags=["Authentication"],
+)
+
+app.include_router(
+    session_router,
+    prefix="/sessions",
+    tags=["Sessions"],
+)
+
+app.include_router(ws_router)
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "service": "NeuroLearn AI",
+    }
+
+
+@app.get("/")
+async def root():
+    return {
+        "message":
+        "NeuroLearn AI Backend Running"
+    }
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\__init__.py
+====================================================
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\models\session.py
+====================================================
+# app/models/session.py
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    String,
+    Float,
+    Integer,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Enum as SAEnum
+)
+
+from sqlalchemy.orm import (
+    Mapped,
+    mapped_column,
+    relationship
+)
+
+from sqlalchemy.dialects.postgresql import UUID
+
+from app.database import Base
+
+
+class StudySession(Base):
+    __tablename__ = "study_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            ondelete="CASCADE"
+        ),
+        nullable=False,
+        index=True
+    )
+
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+
+    duration_seconds: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True
+    )
+
+    avg_focus_score: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True
+    )
+
+    avg_posture_score: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True
+    )
+
+    distraction_events: Mapped[int] = mapped_column(
+        Integer,
+        default=0
+    )
+
+    status: Mapped[str] = mapped_column(
+        SAEnum(
+            "active",
+            "completed",
+            "abandoned",
+            name="session_status"
+        ),
+        default="active",
+        nullable=False
+    )
+
+    # Relationships
+
+    user = relationship(
+        "User",
+        back_populates="study_sessions"
+    )
+
+    focus_events = relationship(
+        "FocusEvent",
+        back_populates="session",
+        cascade="all, delete-orphan"
+    )
+
+
+class FocusEvent(Base):
+    __tablename__ = "focus_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "study_sessions.id",
+            ondelete="CASCADE"
+        ),
+        nullable=False,
+        index=True
+    )
+
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        index=True
+    )
+
+    focus_score: Mapped[float] = mapped_column(
+        Float,
+        nullable=False
+    )
+
+    posture_score: Mapped[float] = mapped_column(
+        Float,
+        nullable=False
+    )
+
+    gaze_on_screen: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False
+    )
+
+    phone_detected: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False
+    )
+
+    intervention_type: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True
+    )
+
+    session = relationship(
+        "StudySession",
+        back_populates="focus_events"
+    )
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\models\user.py
+====================================================
+# app/models/user.py
+
+import uuid
+from datetime import datetime
+from sqlalchemy import Boolean
+
+from sqlalchemy import (
+    String,
+    DateTime,
+    Enum as SAEnum
+)
+
+from sqlalchemy.orm import (
+    Mapped,
+    mapped_column,
+    relationship
+)
+
+from sqlalchemy.dialects.postgresql import UUID
+
+from app.database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=False
+    )
+
+    password_hash: Mapped[str | None] = mapped_column(
+    String(255),
+    nullable=True
+    )
+
+    provider: Mapped[str] = mapped_column(
+        String(20),
+        default="local"
+    )
+
+    google_id: Mapped[str | None] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=True
+    )
+
+    is_verified: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False
+    )
+
+    full_name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    role: Mapped[str] = mapped_column(
+        SAEnum(
+            "student",
+            "teacher",
+            "guardian",
+            name="user_role"
+        ),
+        nullable=False,
+        default="student"
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False
+    )
+
+    # Relationships
+
+    study_sessions = relationship(
+        "StudySession",
+        back_populates="user",
+        cascade="all, delete-orphan"
+    )
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\models\__init__.py
+====================================================
+from app.models.user import User
+from app.models.session import StudySession, FocusEvent
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\routers\auth.py
+====================================================
+# app/routers/auth.py
+
+import uuid
+from google.oauth2 import id_token
+from google.auth.transport import requests
+from app.config import settings
+from app.schemas.auth import GoogleLoginRequest
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+)
+from fastapi.security import (
+    HTTPBearer,
+    HTTPAuthorizationCredentials,
+)
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.models.user import User
+
+from app.schemas.auth import (
+    RegisterRequest,
+    LoginRequest,
+    TokenResponse,
+    UserResponse,
+)
+
+from app.utils.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    create_refresh_token,
+    validate_access_token,
+)
+
+router = APIRouter(tags=["auth"])
+
+security = HTTPBearer()
+
+
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+)
+async def register(
+    body: RegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(User).where(
+            User.email == body.email
+        )
+    )
+
+    existing_user = (
+        result.scalar_one_or_none()
+    )
+    if user and user.provider == "google":
+        raise HTTPException(
+            status_code=400,
+            detail="Use Google login"
+    )
+    
+
+    if existing_user:
+        raise HTTPException(
+            status_code=400,
+            detail="Email already registered",
+        )
+
+    user = User(
+    email=body.email,
+    password_hash=hash_password(
+        body.password
+    ),
+    full_name=body.full_name,
+    role=body.role,
+    provider="local",
+    is_verified=False
+    )
+
+    db.add(user)
+
+    await db.flush()
+    await db.commit()
+    await db.refresh(user)
+
+    access_token = create_access_token(
+        {
+            "sub": str(user.id)
+        }
+    )
+
+    refresh_token = create_refresh_token(
+        {
+            "sub": str(user.id)
+        }
+    )
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+)
+async def login(
+    body: LoginRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(User).where(
+            User.email == body.email
+        )
+    )
+
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials",
+        )
+
+    if not verify_password(
+        body.password,
+        user.password_hash,
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid credentials",
+        )
+
+    access_token = create_access_token(
+        {
+            "sub": str(user.id)
+        }
+    )
+
+    refresh_token = create_refresh_token(
+        {
+            "sub": str(user.id)
+        }
+    )
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@router.get(
+    "/me",
+    response_model=UserResponse,
+)
+async def get_me(
+    credentials: HTTPAuthorizationCredentials = Depends(
+        security
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        payload = validate_access_token(
+            credentials.credentials
+        )
+
+        user_id = uuid.UUID(
+            payload.get("sub")
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token",
+        )
+
+    result = await db.execute(
+        select(User).where(
+            User.id == user_id
+        )
+    )
+
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found",
+        )
+
+    return UserResponse.model_validate(
+        user
+    )
+@router.post(
+    "/google",
+    response_model=TokenResponse
+)
+async def google_login(
+    body: GoogleLoginRequest,
+    db: AsyncSession = Depends(get_db)
+):
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\routers\sessions.py
+====================================================
+# app/routers/sessions.py
+
+import uuid
+from datetime import datetime
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+)
+from fastapi.security import (
+    HTTPBearer,
+    HTTPAuthorizationCredentials,
+)
+
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.models.session import (
+    StudySession,
+    FocusEvent,
+)
+from app.schemas.session import (
+    SessionStartResponse,
+    SessionEndResponse,
+)
+from app.utils.security import (
+    validate_access_token,
+)
+
+router = APIRouter(tags=["sessions"])
+
+security = HTTPBearer()
+
+
+async def get_current_user_id(
+    credentials: HTTPAuthorizationCredentials = Depends(
+        security
+    ),
+):
+    try:
+        payload = validate_access_token(
+            credentials.credentials
+        )
+
+        return uuid.UUID(
+            payload.get("sub")
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token",
+        )
+
+
+@router.post(
+    "/start",
+    response_model=SessionStartResponse,
+)
+async def start_session(
+    user_id: uuid.UUID = Depends(
+        get_current_user_id
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    existing = await db.execute(
+        select(StudySession).where(
+            StudySession.user_id == user_id,
+            StudySession.status == "active",
+        )
+    )
+
+    active_session = (
+        existing.scalar_one_or_none()
+    )
+
+    if active_session:
+        raise HTTPException(
+            status_code=400,
+            detail="An active session already exists",
+        )
+
+    session = StudySession(
+        user_id=user_id
+    )
+
+    db.add(session)
+
+    await db.flush()
+    await db.commit()
+    await db.refresh(session)
+
+    return SessionStartResponse(
+        session_id=session.id,
+        started_at=session.started_at,
+        status=session.status,
+    )
+
+
+@router.post(
+    "/{session_id}/end",
+    response_model=SessionEndResponse,
+)
+async def end_session(
+    session_id: str,
+    user_id: uuid.UUID = Depends(
+        get_current_user_id
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        session_uuid = uuid.UUID(
+            session_id
+        )
+
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid session ID",
+        )
+
+    result = await db.execute(
+        select(StudySession).where(
+            StudySession.id == session_uuid,
+            StudySession.user_id == user_id,
+        )
+    )
+
+    session = result.scalar_one_or_none()
+
+    if not session:
+        raise HTTPException(
+            status_code=404,
+            detail="Session not found",
+        )
+
+    if session.status == "completed":
+        raise HTTPException(
+            status_code=400,
+            detail="Session already completed",
+        )
+
+    if session.ended_at:
+        raise HTTPException(
+            status_code=400,
+            detail="Session already ended",
+        )
+
+    now = datetime.utcnow()
+
+    duration = int(
+        (
+            now - session.started_at
+        ).total_seconds()
+    )
+
+    avg_result = await db.execute(
+        select(
+            func.avg(
+                FocusEvent.focus_score
+            )
+        ).where(
+            FocusEvent.session_id
+            == session.id
+        )
+    )
+
+    avg_focus = avg_result.scalar()
+
+    session.ended_at = now
+    session.duration_seconds = duration
+    session.avg_focus_score = avg_focus
+    session.status = "completed"
+
+    await db.flush()
+    await db.commit()
+    await db.refresh(session)
+
+    return SessionEndResponse(
+        session_id=session.id,
+        duration_seconds=duration,
+        avg_focus_score=avg_focus,
+        status=session.status,
+    )
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\routers\__init__.py
+====================================================
+from .auth import router
+
+__all__ = ["router"]
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\schemas\auth.py
+====================================================
+# app/schemas/auth.py
+
+from pydantic import BaseModel, EmailStr, ConfigDict,field_validator
+import uuid
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: str
+    role: str = "student"
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str):
+        if len(value) < 8:
+            raise ValueError(
+                "Password must be at least 8 characters"
+            )
+
+        return value
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    full_name: str
+    role: str
+
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+class GoogleLoginRequest(BaseModel):
+    credential: str
+
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\schemas\session.py
+====================================================
+# app/schemas/session.py
+from pydantic import BaseModel
+import uuid
+from datetime import datetime
+
+class SessionStartResponse(BaseModel):
+    session_id: uuid.UUID
+    started_at: datetime
+    status: str
+
+class SessionEndResponse(BaseModel):
+    session_id: uuid.UUID
+    duration_seconds: int
+    avg_focus_score: float | None
+    status: str
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\schemas\__init__.py
+====================================================
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\utils\security.py
+====================================================
+# app/utils/security.py
+
+from datetime import datetime, timedelta
+
+from fastapi import HTTPException
+
+from jose import jwt, JWTError
+
+from passlib.context import CryptContext
+
+from app.config import settings
+
+
+pwd_context = CryptContext(
+    schemes=["bcrypt"],
+    deprecated="auto"
+)
+
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+
+def verify_password(
+    plain_password: str,
+    hashed_password: str,
+) -> bool:
+    return pwd_context.verify(
+        plain_password,
+        hashed_password,
+    )
+
+
+def create_access_token(
+    data: dict,
+) -> str:
+    to_encode = data.copy()
+
+    expire = datetime.utcnow() + timedelta(
+        minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+
+    to_encode.update(
+        {
+            "exp": expire,
+            "type": "access",
+        }
+    )
+
+    return jwt.encode(
+        to_encode,
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
+def create_refresh_token(
+    data: dict,
+) -> str:
+    to_encode = data.copy()
+
+    expire = datetime.utcnow() + timedelta(
+        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+    )
+
+    to_encode.update(
+        {
+            "exp": expire,
+            "type": "refresh",
+        }
+    )
+
+    return jwt.encode(
+        to_encode,
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
+def decode_token(token: str) -> dict:
+    try:
+        return jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[
+                settings.JWT_ALGORITHM
+            ],
+        )
+
+    except JWTError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token",
+        )
+
+
+def validate_access_token(
+    token: str,
+):
+    payload = decode_token(token)
+
+    if payload.get("type") != "access":
+        raise HTTPException(
+            status_code=401,
+            detail="Access token required",
+        )
+
+    if not payload.get("sub"):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid token",
+        )
+
+    return payload
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\utils\__init__.py
+====================================================
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\websocket\manager.py
+====================================================
+# app/websocket/manager.py
+
+from fastapi import WebSocket
+from typing import Dict, List
+
+
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: Dict[
+            str,
+            List[WebSocket]
+        ] = {}
+
+    async def connect(
+        self,
+        websocket: WebSocket,
+        session_id: str,
+    ):
+        await websocket.accept()
+
+        if (
+            session_id
+            not in self.active_connections
+        ):
+            self.active_connections[
+                session_id
+            ] = []
+
+        self.active_connections[
+            session_id
+        ].append(websocket)
+
+        print(
+            f"Client connected to "
+            f"session {session_id}. "
+            f"Total: "
+            f"{len(self.active_connections[session_id])}"
+        )
+
+    def disconnect(
+        self,
+        websocket: WebSocket,
+        session_id: str,
+    ):
+        if (
+            session_id
+            in self.active_connections
+        ):
+            if (
+                websocket
+                in self.active_connections[
+                    session_id
+                ]
+            ):
+                self.active_connections[
+                    session_id
+                ].remove(websocket)
+
+            if not self.active_connections[
+                session_id
+            ]:
+                del self.active_connections[
+                    session_id
+                ]
+
+        print(
+            f"Client disconnected from "
+            f"session {session_id}"
+        )
+
+    async def send_to_session(
+        self,
+        session_id: str,
+        message: dict,
+    ):
+        if (
+            session_id
+            not in self.active_connections
+        ):
+            return
+
+        dead_connections = []
+
+        for websocket in list(
+            self.active_connections[
+                session_id
+            ]
+        ):
+            try:
+                await websocket.send_json(
+                    message
+                )
+
+            except Exception:
+                dead_connections.append(
+                    websocket
+                )
+
+        for websocket in dead_connections:
+            if (
+                websocket
+                in self.active_connections[
+                    session_id
+                ]
+            ):
+                self.active_connections[
+                    session_id
+                ].remove(websocket)
+
+        if (
+            session_id
+            in self.active_connections
+            and not self.active_connections[
+                session_id
+            ]
+        ):
+            del self.active_connections[
+                session_id
+            ]
+
+
+manager = ConnectionManager()
+
+
+====================================================
+FILE: C:\Users\Hp\Desktop\nuro-ai\NeuroLearn-AI\backend\app\websocket\router.py
+====================================================
+# app/websocket/router.py
+
+import json
+import uuid
+
+from fastapi import (
+    APIRouter,
+    WebSocket,
+    WebSocketDisconnect,
+)
+
+from sqlalchemy import select
+
+from app.websocket.manager import manager
+from app.models.session import StudySession
+from app.utils.security import decode_token
+from app.database import AsyncSessionLocal
+
+router = APIRouter()
+
+MAX_FRAME_SIZE = 2_000_000  # 2 MB
+
+
+def validate_access_token(token: str):
+    payload = decode_token(token)
+
+    if payload.get("type") != "access":
+        raise Exception("Access token required")
+
+    return payload
+
+
+@router.websocket("/ws/{session_id}")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    session_id: str,
+    token: str,
+):
+    try:
+        payload = validate_access_token(token)
+
+        user_id = uuid.UUID(payload["sub"])
+        session_uuid = uuid.UUID(session_id)
+
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                select(StudySession).where(
+                    StudySession.id == session_uuid,
+                    StudySession.user_id == user_id,
+                )
+            )
+
+            session = result.scalar_one_or_none()
+
+            # Don't reveal whether session exists
+            if not session:
+                await websocket.close(
+                    code=1008,
+                    reason="Unauthorized",
+                )
+                return
+
+            # Only active sessions can connect
+            if session.status != "active":
+                await websocket.close(
+                    code=1008,
+                    reason="Unauthorized",
+                )
+                return
+
+        await manager.connect(
+            websocket,
+            session_id,
+        )
+
+    except Exception:
+        await websocket.close(
+            code=1008,
+            reason="Unauthorized",
+        )
+        return
+
+    try:
+        while True:
+            data = await websocket.receive_text()
+
+            if len(data) > MAX_FRAME_SIZE:
+                await websocket.send_json(
+                    {
+                        "error": "payload_too_large"
+                    }
+                )
+                continue
+
+            try:
+                payload = json.loads(data)
+
+            except json.JSONDecodeError:
+                await websocket.send_json(
+                    {
+                        "error": "invalid_json"
+                    }
+                )
+                continue
+
+            event_type = payload.get("type")
+
+            if event_type == "session.frame":
+
+                frame_size = len(
+                    payload.get("frame", "")
+                )
+
+                print(
+                    f"Frame received for "
+                    f"session {session_id}. "
+                    f"Size: {frame_size} chars"
+                )
+
+                # Fake AI scores for now
+                await manager.send_to_session(
+                    session_id,
+                    {
+                        "type": "focus.update",
+                        "focus_score": 75.0,
+                        "posture_score": 80.0,
+                        "timestamp": payload.get(
+                            "timestamp"
+                        ),
+                    },
+                )
+
+            elif event_type == "session.ping":
+
+                await websocket.send_json(
+                    {
+                        "type": "pong"
+                    }
+                )
+
+            else:
+
+                await websocket.send_json(
+                    {
+                        "error": "unknown_event"
+                    }
+                )
+
+    except WebSocketDisconnect:
+        manager.disconnect(
+            websocket,
+            session_id,
+        )
+
+    except Exception:
+        manager.disconnect(
+            websocket,
+            session_id,
+        )

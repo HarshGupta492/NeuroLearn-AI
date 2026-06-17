@@ -1,6 +1,7 @@
 from logging.config import fileConfig
 import sys
 
+
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -11,7 +12,7 @@ sys.path.append(".")
 
 from app.config import settings
 from app.database import Base
-from app.models.user import User
+import app.models
 
 config = context.config
 
