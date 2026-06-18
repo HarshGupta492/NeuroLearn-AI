@@ -16,10 +16,18 @@ from app.models.session import StudySession
 from app.utils.security import decode_token
 from app.database import AsyncSessionLocal
 from app.services.cv_service import cv_processor
+from app.services.rag_service import rag_engine
+import time
+from typing import Dict, Any
 
 router = APIRouter()
 
 MAX_FRAME_SIZE = 2_000_000  # 2 MB
+GAZE_TIMEOUT_SECONDS = 60
+
+# Session state to track gaze away time
+# In production, this would be in Redis, but for now we'll use a local dict
+session_state: Dict[str, Dict[str, Any]] = {}
 
 
 def validate_access_token(token: str):
@@ -74,6 +82,13 @@ async def websocket_endpoint(
             session_id,
         )
 
+        # Initialize session state
+        session_state[session_id] = {
+            "gaze_away_start": None,
+            "paused_for_rag": False,
+            "current_challenge": None
+        }
+
     except Exception:
         await websocket.close(
             code=1008,
@@ -106,7 +121,16 @@ async def websocket_endpoint(
 
             event_type = payload.get("type")
 
-            if event_type == "session.frame":
+            if event_type == "session.ingest":
+                content = payload.get("content")
+                if content:
+                    await rag_engine.ingest_content(session_id, content)
+                    await websocket.send_json({"type": "session.ingested", "status": "success"})
+
+            elif event_type == "session.frame":
+                if session_state[session_id]["paused_for_rag"]:
+                    continue # Ignore frames while paused
+
                 frame_data = payload.get("frame")
                 if not frame_data:
                     continue
@@ -115,6 +139,28 @@ async def websocket_endpoint(
                 metrics = cv_processor.process_frame(frame_data)
 
                 if metrics:
+                    gaze_on_screen = metrics.get("gaze_on_screen", True)
+                    
+                    # Gaze Timeout Logic
+                    if not gaze_on_screen:
+                        if session_state[session_id]["gaze_away_start"] is None:
+                            session_state[session_id]["gaze_away_start"] = time.time()
+                        
+                        elapsed = time.time() - session_state[session_id]["gaze_away_start"]
+                        if elapsed > GAZE_TIMEOUT_SECONDS:
+                            # Trigger RAG Challenge
+                            challenge = await rag_engine.get_challenge(session_id)
+                            if challenge:
+                                session_state[session_id]["paused_for_rag"] = True
+                                session_state[session_id]["current_challenge"] = challenge
+                                await websocket.send_json({
+                                    "type": "session.pause",
+                                    "reason": "gaze_timeout",
+                                    "challenge": challenge["question"]
+                                })
+                    else:
+                        session_state[session_id]["gaze_away_start"] = None
+
                     await manager.send_to_session(
                         session_id,
                         {
@@ -126,6 +172,32 @@ async def websocket_endpoint(
                             "timestamp": metrics["timestamp"],
                         },
                     )
+
+            elif event_type == "session.challenge_answer":
+                answer = payload.get("answer")
+                challenge = session_state[session_id].get("current_challenge")
+                
+                if challenge and answer:
+                    is_correct = await rag_engine.verify_challenge(
+                        session_id, 
+                        challenge["question"], 
+                        answer, 
+                        challenge["context_slice"]
+                    )
+                    
+                    if is_correct:
+                        session_state[session_id]["paused_for_rag"] = False
+                        session_state[session_id]["gaze_away_start"] = None
+                        session_state[session_id]["current_challenge"] = None
+                        await websocket.send_json({
+                            "type": "session.resume",
+                            "status": "success"
+                        })
+                    else:
+                        await websocket.send_json({
+                            "type": "session.challenge_failed",
+                            "message": "Incorrect answer. Please try again."
+                        })
 
             elif event_type == "session.ping":
 
@@ -144,12 +216,18 @@ async def websocket_endpoint(
                 )
 
     except WebSocketDisconnect:
+        rag_engine.wipe_session(session_id)
+        if session_id in session_state:
+            del session_state[session_id]
         manager.disconnect(
             websocket,
             session_id,
         )
 
     except Exception:
+        rag_engine.wipe_session(session_id)
+        if session_id in session_state:
+            del session_state[session_id]
         manager.disconnect(
             websocket,
             session_id,

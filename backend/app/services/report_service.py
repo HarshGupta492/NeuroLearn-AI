@@ -3,11 +3,12 @@ from datetime import datetime, timedelta
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.session import StudySession, FocusEvent
+from app.services.rag_service import rag_engine
 
 class ReportGenerator:
     """
-    Generates detailed study reports for sessions lasting > 1.5 hours.
-    Aggregates CV metrics: Iris location, Slouching, Focus trends.
+    Generates detailed study reports for sessions.
+    Aggregates CV metrics and incorporates RAG-based AI insights.
     """
     
     REPORT_THRESHOLD_SECONDS = 1.5 * 3600  # 1.5 hours
@@ -23,7 +24,7 @@ class ReportGenerator:
         if not session:
             return None
 
-        # 2. Check duration (Only generate for 1.5hr+ sessions as requested)
+        # 2. Check duration
         duration = session.duration_seconds or 0
         if duration < ReportGenerator.REPORT_THRESHOLD_SECONDS:
             return {"status": "skipped", "reason": "Duration less than 1.5 hours"}
@@ -64,9 +65,22 @@ class ReportGenerator:
                 "slouching_detection": "Active (Eye-Level Threshold)",
                 "phone_surveillance": "Active (YOLOv8)"
             },
+            "ai_insights": None,
             "recommendation": "Maintain eye level above screen center to reduce fatigue." if slouch_count > 10 else "Great posture maintained."
         }
         
+        # 6. Optional: Add AI Insights if RAG context exists
+        session_id_str = str(session_id)
+        if session_id_str in rag_engine.sessions:
+            metrics = {
+                "avg_focus": avg_focus,
+                "avg_posture": avg_posture,
+                "off_screen_ratio": off_screen_count / total_events,
+                "phone_detected": phone_count > 0
+            }
+            content_summary = rag_engine.sessions[session_id_str].get("raw_content", "")[:1000]
+            report["ai_insights"] = rag_engine.provider.generate_summary(metrics, content_summary)
+
         return report
 
 # Global instance

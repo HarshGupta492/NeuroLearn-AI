@@ -1,34 +1,33 @@
-# NeuroLearn-AI: Advanced Focus System (ansh-cv-support)
+# NeuroLearn-AI: Advanced Focus & RAG System (ansh-rag-support)
 
-This branch implements a GPU-accelerated, device-aware Computer Vision system designed to maximize study efficiency through real-time physiological and behavioral monitoring.
+This branch implements a GPU-accelerated Computer Vision system and an ephemeral RAG engine designed to maximize study efficiency through real-time behavioral monitoring and intelligent comprehension checks.
 
-## Core CV Features
+## Core Features
 
-### 1. Device-Aware Gaze Border Tracking
-*   **Description:** Automatically detects the host device (PC, Tablet, Mobile) and maps the gaze trajectory against estimated screen boundaries.
-*   **Advantage:** Prevents "faked" focus where a user looks just slightly off-camera. It ensures the user's eyes are actually within the interactive area of the learning material.
+### 1. Ephemeral RAG Engagement Engine
+*   **Description:** Uses Google AI Studio (Gemini) to index study materials (PDFs, transcripts) in-memory for the duration of a session.
+*   **Smart Intercept:** If the CV system detects gaze-away for > 60 seconds, the system pauses and issues a "Comprehension Challenge" generated from the material seen so far.
+*   **Privacy First:** All "knowledge bases" are destroyed immediately upon session disconnect.
+*   **Advantage:** Enforces active learning and ensures the student isn't just idling while the material plays.
 
-### 2. Notification "Rabbit Hole" Prevention
-*   **Description:** Monitors gaze duration on areas where system notifications typically appear. If the gaze lingers on a notification zone beyond a threshold (2 seconds), a disruptive visual warning is triggered.
-*   **Advantage:** Breaks the "micro-distraction" cycle. Instead of a 5-minute scroll starting with one notification, the system redirects the user immediately.
+### 2. Device-Aware Gaze Border Tracking
+*   **Description:** Maps the gaze trajectory against estimated screen boundaries using MediaPipe Iris.
+*   **Advantage:** Prevents "faked" focus; ensures the user's eyes are actually within the interactive area.
 
-### 3. Dynamic Posture Correction (Eye-Level Threshold)
-*   **Description:** Uses MediaPipe Pose and FaceMesh to ensure the user's eye level remains above the vertical center of the screen as captured by the camera.
-*   **Advantage:** Directly combats "Computer Neck" and fatigue. Maintains an alert, upright physiological state which is scientifically linked to better retention.
+### 3. Dynamic Posture Correction
+*   **Description:** Monitors eye-level vs screen center to combat fatigue and "Computer Neck."
+*   **Advantage:** Maintains an alert physiological state for better retention.
 
-### 4. GPU-Accelerated Object (Phone) Detection
-*   **Description:** Real-time YOLOv8 inference to detect mobile devices in the frame.
-*   **Advantage:** Immediate focus penalty and session flagging if a phone is used, removing the primary source of digital distraction.
+### 4. GPU-Accelerated Phone Detection
+*   **Description:** Real-time YOLOv8 inference to detect mobile devices.
+*   **Advantage:** Immediate focus penalty if a phone is used.
 
 ## Advanced Analytical Reporting
 
-### 5. Automated Session Reports (1.5hr+ Threshold)
-*   **Description:** Automatically generates a comprehensive behavioral report for any study session exceeding 1.5 hours.
-*   **Metrics Included:**
-    *   **Iris Location Trends:** Aggregated screen retention data.
-    *   **Slouching Frequency:** Percentage of session time spent with poor posture.
-    *   **Distraction Level:** Summary of phone detection and off-screen gaze events.
-*   **Advantage:** Provides long-term insights into focus stamina and physiological habits, allowing for data-driven study improvements.
+### 5. AI-Enhanced Session Reports
+*   **Description:** Generates reports that correlate physiological focus data with the specific study content using the RAG engine.
+*   **Metrics Included:** Focus trends, slouching frequency, and AI-generated insights on topic-specific engagement.
+*   **Advantage:** Provides data-driven insights into which topics cause the most distraction.
 
 ### 6. High-Fidelity Capture
 *   **Description:** Processes video frames at full resolution to maintain maximum detail for iris landmarking and further research.

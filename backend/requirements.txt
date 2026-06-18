@@ -18,3 +18,10 @@ torchaudio
 ultralytics
 mediapipe
 pillow
+google-generativeai
+langchain
+langchain-google-genai
+langchain-community
+faiss-cpu
+pypdf
+sentence-transformers
